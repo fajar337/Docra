@@ -2,6 +2,9 @@ import type { PDFTextItem } from '../types/pdf'
 
 const NO_SPACE_BEFORE = /^[,.;:!?%\])}]/u
 const NO_SPACE_AFTER = /[([{]$/u
+const COMPARISON = /^(?:[<>]=?|[≤≥])$/u
+const NUMBER = /^\d+(?:[.,]\d+)?$/u
+const COMPARISON_NUMBER = /^(?:[<>]=?|[≤≥])\s*\d+(?:[.,]\d+)?$/u
 
 function normalizedFontName(item: PDFTextItem): string {
   return (item.fontName ?? '').replace(/^[A-Z]{6}\+/u, '').toLowerCase()
@@ -26,9 +29,6 @@ function areSelectableNeighbors(
   first: PDFTextItem,
   second: PDFTextItem,
 ): boolean {
-  // A percentage's number and symbol must retain independent typography.
-  if (first.text.includes('%') || second.text.includes('%')) return false
-
   if (first.pageIndex !== second.pageIndex || !haveCompatibleTypography(first, second)) {
     return false
   }
@@ -88,21 +88,58 @@ export function mergeSelectableTextItems(
   }
 
   const merged: PDFTextItem[] = []
-  let group: PDFTextItem[] = [items[0]]
+  const group: PDFTextItem[] = []
 
   const flush = () => {
-    merged.push(group.length === 1 ? group[0] : mergeGroup(group))
+    if (group.length > 0) {
+      merged.push(group.length === 1 ? group[0] : mergeGroup(group))
+      group.length = 0
+    }
   }
 
-  for (const item of items.slice(1)) {
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index]
+    const next = items[index + 1]
+    const third = items[index + 2]
+    let percentage: PDFTextItem[] | undefined
+    if (
+      next?.text === '%' &&
+      (NUMBER.test(item.text) || COMPARISON_NUMBER.test(item.text)) &&
+      areSelectableNeighbors(item, next)
+    ) {
+      percentage = [item, next]
+    } else if (
+      third?.text === '%' &&
+      COMPARISON.test(item.text) &&
+      NUMBER.test(next.text) &&
+      areSelectableNeighbors(item, next) &&
+      areSelectableNeighbors(next, third)
+    ) {
+      percentage = [item, next, third]
+    }
+    if (percentage) {
+      flush()
+      merged.push({
+        ...mergeGroup(percentage),
+        text: percentage.map((part) => part.text).join(''),
+      })
+      index += percentage.length - 1
+      continue
+    }
+
     const previous = group.at(-1)
-    if (previous && areSelectableNeighbors(previous, item)) {
+    if (
+      previous &&
+      !previous.text.includes('%') &&
+      !item.text.includes('%') &&
+      areSelectableNeighbors(previous, item)
+    ) {
       group.push(item)
       continue
     }
 
     flush()
-    group = [item]
+    group.push(item)
   }
 
   flush()

@@ -484,10 +484,8 @@ describe('MuPDF exporter', () => {
     const page = document.loadPage(0) as PDFPage
     const bounds = page.getBounds()
     const textItems = extractTextItems(page, 0, bounds)
-    const selectable = mergeSelectableTextItems(textItems)
-    expect(selectable.map((item) => item.text)).toEqual(['17', '%'])
-    const number = selectable[0]
-    const percent = selectable[1]
+    expect(textItems.map((item) => item.text)).toEqual(['17', '%'])
+    const [number, percent] = textItems
     expect(createReplacementObject(percent, '%').fontChoice).toBe('original')
     const replacement = createReplacementObject(number, '14')
     expect(replacement.fontChoice).toBe('roboto-regular')
@@ -508,6 +506,33 @@ describe('MuPDF exporter', () => {
       expect(resultPercent.baselineY).toBeCloseTo(percent.baselineY!, 3)
       expect(result.find((item) => item.text === '14')?.fontName).toBe('Roboto-Regular')
     } finally {
+      resultPage.destroy()
+      reopened.destroy()
+    }
+  })
+
+  it('exports a percentage edited as one selection and removes both original parts', () => {
+    const source = createSourcePDF('17%')
+    const document = mupdf.Document.openDocument(source, 'application/pdf').asPDF()!
+    const page = document.loadPage(0) as PDFPage
+    const bounds = page.getBounds()
+    const textItems = extractTextItems(page, 0, bounds)
+    const [percentage] = mergeSelectableTextItems(textItems)
+    expect(percentage.text).toBe('17%')
+    page.destroy()
+    document.destroy()
+
+    const replacement = createReplacementObject(percentage, '8%', 'original')
+    const output = exportPDF(source, [replacement], [{
+      pageIndex: 0, bounds, width: 300, height: 200, textItems,
+    }])
+    const reopened = mupdf.Document.openDocument(output, 'application/pdf').asPDF()!
+    const resultPage = reopened.loadPage(0)
+    const text = resultPage.toStructuredText()
+    try {
+      expect(text.asText().trim()).toBe('8%')
+    } finally {
+      text.destroy()
       resultPage.destroy()
       reopened.destroy()
     }
