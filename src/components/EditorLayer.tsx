@@ -58,7 +58,7 @@ const CURSORS = {
   addText: 'text',
   redact: 'crosshair',
   highlight: 'crosshair',
-  draw: 'crosshair',
+  draw: 'url("/draw-cursor.svg") 10 10, default',
 } as const
 
 function stopEvent(event: KonvaEventObject<Event>): void {
